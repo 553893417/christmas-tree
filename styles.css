@@ -3115,6 +3115,9 @@ textarea:focus {
   .trainer,
   #trainer-btn { display: none !important; }
 
+  /* 左侧「To: xxx」题字牌在手机上会压住圣诞树，收起 */
+  #dedication { display: none !important; }
+
   /* 标题与正文更适合手机阅读 */
   .intro__zh { font-size: clamp(44px, 15vw, 66px); }
   .intro__en { font-size: 24px; margin-top: 8px; }
