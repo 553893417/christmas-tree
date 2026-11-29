@@ -76,6 +76,7 @@ let handLandmarker = null;
 let modelResolve;
 const modelReady = new Promise((res) => { modelResolve = res; });
 let modelOk = false;
+let modelFailed = false;
 let stream = null;
 let loopRunning = false;
 let lastVideoTime = -1;
@@ -302,6 +303,32 @@ function setStatus(text, kind = "") {
   els.loadStatus.classList.toggle("is-error", kind === "error");
 }
 
+/* ---- 摄像头可用性探测：先把「为什么打不开」说清楚，别让用户以为按钮坏了 ---- */
+const IN_APP_UA = /MicroMessenger|Wechat|QQ\/|QQBrowser|AlipayClient|Weibo|aweme|Douyin|BaiduBoxApp|XiaoHongShu/i;
+const CAM_BLOCK_MSG = {
+  inapp: "此 App 内置浏览器不能调用摄像头 · 请点右上「…」→ 用系统浏览器打开",
+  noapi: "当前浏览器不支持摄像头 · 请换 Chrome / Safari 打开",
+  insecure: "摄像头需 HTTPS 访问 · 请用 https 开头的链接打开",
+};
+function cameraCapability() {
+  if (location.protocol === "file:") return "insecure";
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+    return IN_APP_UA.test(navigator.userAgent) ? "inapp" : "noapi";
+  }
+  const host = location.hostname;
+  const local = host === "localhost" || host === "127.0.0.1";
+  if (!window.isSecureContext && !local) return "insecure";
+  return "";
+}
+let camBlock = cameraCapability();
+
+function refreshLoadStatus() {
+  if (camBlock) { setStatus(CAM_BLOCK_MSG[camBlock], "error"); return; }
+  if (modelOk) setStatus("手势识别已就绪 · 点击开启摄像头", "ready");
+  else if (modelFailed) setStatus("手势模型加载失败 · 可先点右侧「无摄像头漫游」", "error");
+}
+refreshLoadStatus();
+
 async function loadHandModel() {
   setStatus("正在准备手势识别…");
   const opts = (delegate) => ({
@@ -324,11 +351,13 @@ async function loadHandModel() {
       handLandmarker = await HandLandmarker.createFromOptions(visionCpu, opts("CPU"));
     }
     modelOk = true;
-    setStatus("手势识别已就绪 · 点击开启摄像头", "ready");
+    modelFailed = false;
+    refreshLoadStatus();
   } catch (err) {
     console.error("手势模型加载失败", err);
     modelOk = false;
-    setStatus("手势模型加载失败 · 请刷新重试或使用漫游模式", "error");
+    modelFailed = true;
+    refreshLoadStatus();
     showToast("手势模型加载失败，请刷新页面重试", 4500);
   } finally {
     modelResolve?.(modelOk);
@@ -1262,37 +1291,79 @@ function enterExperience(withCamera) {
 async function startCamera() {
   if (stream) { enterExperience(true); startLoop(); return; }
 
-  // 模型未就绪时先等待，而不是静默无响应
+  // 每次点击都重新判断环境（用户可能刚把页面挪到系统浏览器）
+  camBlock = cameraCapability();
+  if (camBlock) {
+    refreshLoadStatus();
+    showToast(CAM_BLOCK_MSG[camBlock], 5600);
+    return;
+  }
+
+  els.startLabel.textContent = "正在开启…";
+
+  // 关键：必须在点击的同一个事件里直接发起 getUserMedia。
+  // 先前版本是「先 await 模型就绪再要摄像头」，iOS / 部分安卓浏览器会因此
+  // 丢掉用户手势上下文，表现为点了没反应或直接被拒权限。
+  let media;
+  try {
+    media = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false,
+    });
+  } catch (e) {
+    console.error(e);
+    const name = e && e.name;
+    const map = {
+      NotAllowedError: "摄像头权限被拒绝：请在浏览器里允许本站使用摄像头后重试",
+      NotFoundError: "没有找到可用摄像头（部分手机需在系统浏览器打开）",
+      NotReadableError: "摄像头被其他应用占用，先关掉相机/视频通话再试",
+      SecurityError: "浏览器判定环境不安全，无法调用摄像头（请用 https 链接）",
+      OverconstrainedError: "摄像头不支持当前参数，请换个浏览器再试",
+    };
+    let msg = map[name] || ("摄像头开启失败：" + (e.message || name || "未知错误"));
+    if (IN_APP_UA.test(navigator.userAgent) && (name === "NotAllowedError" || name === "NotReadableError")) {
+      msg = CAM_BLOCK_MSG.inapp;
+    }
+    setStatus(msg, "error");   // 让原因留在页面上，不只靠一闪而过的提示条
+    showToast(msg, 6000);
+    els.startLabel.textContent = "开启摄像头";
+    return;
+  }
+
+  stream = media;
+  els.webcam.srcObject = stream;
+  try { await els.webcam.play(); } catch (e) { console.warn("预览播放被拦截", e); }
+  els.overlay.width = els.webcam.videoWidth || 1280;
+  els.overlay.height = els.webcam.videoHeight || 720;
+  els.webcam.classList.add("is-playing");
+
+  // 摄像头已经到手，再等手势模型（此时不再涉及授权上下文）
   if (!handLandmarker) {
     els.startLabel.textContent = "模型加载中…";
-    setStatus("手势模型加载中，请稍候…");
-    const ok = await modelReady;
-    if (!ok || !handLandmarker) {
+    setStatus("手势模型加载中，手机首次约 8MB…");
+    const raced = await Promise.race([
+      modelReady.then((ok) => (ok ? "ok" : "fail")),
+      new Promise((r) => setTimeout(() => r("timeout"), 20000)),
+    ]);
+    if (raced === "timeout") {
+      const msg = "手势模型还在加载（首次约 8MB），稍等几秒再点一次即可";
+      setStatus(msg, "error");
+      showToast(msg, 5600);
       els.startLabel.textContent = "开启摄像头";
-      showToast("手势模型加载失败，请刷新页面重试", 4500);
+      return;
+    }
+    if (raced === "fail" || !handLandmarker) {
+      showToast("手势模型加载失败：摄像头已打开，但暂时不能识别手势，可先看漫游效果", 6000);
+      els.startLabel.textContent = "开启摄像头";
+      refreshLoadStatus();
       return;
     }
   }
 
-  els.startLabel.textContent = "正在开启…";
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false,
-    });
-    els.webcam.srcObject = stream;
-    await els.webcam.play();
-    els.overlay.width = els.webcam.videoWidth || 1280;
-    els.overlay.height = els.webcam.videoHeight || 720;
-    els.webcam.classList.add("is-playing");
-    lastVideoTime = -1;
-    enterExperience(true);
-    startLoop();
-    showToast("摄像头已开启 · 试试握拳与张开 ✦", 3600);
-  } catch (e) {
-    console.error(e);
-    showToast("摄像头开启失败：" + (e.message || e.name), 4200);
-  }
+  lastVideoTime = -1;
+  enterExperience(true);
+  startLoop();
+  showToast("摄像头已开启 · 食指指照片、捏合就能抽出照片 ✦", 4200);
   els.startLabel.textContent = "开启摄像头";
 }
 
@@ -1306,7 +1377,7 @@ els.cameraToggle.addEventListener("click", () => {
   if (stream) {
     els.cameraPanel.classList.toggle("is-visible");
   } else {
-    setStatus(handLandmarker ? "点击开启摄像头" : "手势模型加载中…", handLandmarker ? "ready" : "");
+    refreshLoadStatus();
     startCamera();
   }
 });
