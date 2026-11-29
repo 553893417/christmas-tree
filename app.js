@@ -117,6 +117,15 @@ const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t *
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const now = () => performance.now();
 
+// 触屏 + 窄屏判定：手机上用更大的命中范围、更宽松的交互
+const IS_TOUCH = (() => {
+  try {
+    return window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+  } catch (e) {
+    return "ontouchstart" in window;
+  }
+})();
+
 /**
  * 一键重置所有手势识别状态。
  * 快速切换手势时，迟滞状态 / 冷却 / 边沿检测可能卡在旧手势上，
@@ -963,7 +972,7 @@ function openViewer(rec) {
 
   const style = rec.id % VIEWER_ENTRANCES.length;
   viewerState.closeAnim?.cancel?.();
-  viewerState = { open: true, id: rec.id, anim: null, capAnim: null, closeAnim: null };
+  viewerState = { open: true, id: rec.id, openedAt: now(), anim: null, capAnim: null, closeAnim: null };
   viewerState.anim = VIEWER_ENTRANCES[style](els.viewerCard);
   viewerState.capAnim = els.viewerCard.parentElement.querySelector(".photo-viewer__caption").animate([
     { opacity: 0, transform: "translateY(16px)" },
@@ -1000,7 +1009,41 @@ function closeViewer(silent = false) {
 
 // 手动关闭入口（键盘/无障碍），展示后也会自动关闭
 els.viewerClose.addEventListener("click", () => closeViewer());
-els.viewer.querySelector(".photo-viewer__backdrop").addEventListener("click", () => closeViewer());
+els.viewer.querySelector(".photo-viewer__backdrop").addEventListener("click", () => { if (now() - (viewerState.openedAt || 0) < 600) return; closeViewer(); });
+
+/* ---- 轻点照片直接放大：手机上不开摄像头也能玩 ---- */
+const TAP_MAX_MOVE = 16;    // 手指抖动容差（px）
+const TAP_MAX_MS = 420;     // 按住超过这个时长算拖动，不算轻点
+
+let tapOrigin = null;
+window.addEventListener("pointerdown", (e) => {
+  const el = e.target;
+  if (!el || el.tagName !== "CANVAS") { tapOrigin = null; return; }
+  tapOrigin = { x: e.clientX, y: e.clientY, t: now(), id: e.pointerId };
+}, { passive: true });
+
+window.addEventListener("pointercancel", () => { tapOrigin = null; }, { passive: true });
+
+window.addEventListener("pointerup", (e) => {
+  if (!tapOrigin || tapOrigin.id !== e.pointerId) { tapOrigin = null; return; }
+  const moved = Math.hypot(e.clientX - tapOrigin.x, e.clientY - tapOrigin.y);
+  const held = now() - tapOrigin.t;
+  tapOrigin = null;
+  if (moved > TAP_MAX_MOVE || held > TAP_MAX_MS) return;    // 是拖动/长按，不是轻点
+  if (viewerState.open || !photos.length) return;
+
+  const R = IS_TOUCH ? 84 : 44;                             // 手机手指粗，给足容差
+  let best = null, bestD = Infinity;
+  for (const p of getScreenPhotos()) {
+    const d = Math.hypot(p.x - e.clientX, p.y - e.clientY);
+    if (d <= R && d < bestD) { best = p; bestD = d; }
+  }
+  if (!best) return;
+  const rec = photos.find((p) => p.id === best.id);
+  if (!rec) return;
+  pulsePhoto(rec.id);
+  openViewer(rec);
+}, { passive: true });
 
 /* ============================================================
    七·五、手势抓照片：食指指过去 → 捏合 → 把照片抽出来放大
@@ -1023,7 +1066,10 @@ let grabHintEl = null;             // 「捏合抽出」提示条
 
 function grabRadius() {
   const shortSide = Math.min(window.innerWidth, window.innerHeight);
-  return Math.max(GRAB_RADIUS_MIN, shortSide * GRAB_RADIUS_RATIO);
+  // 手机：手指比鼠标粗得多，命中范围给到短边的 17%，下限 68px
+  const ratio = IS_TOUCH ? 0.17 : GRAB_RADIUS_RATIO;
+  const floor = IS_TOUCH ? 68 : GRAB_RADIUS_MIN;
+  return Math.max(floor, shortSide * ratio);
 }
 
 function ensureGrabHint() {
@@ -1402,6 +1448,11 @@ els.cinemaBtn.addEventListener("click", () => {
 });
 els.cinemaExit.addEventListener("click", exitCinema);
 
+// iOS Safari 不支持网页全屏，直接隐藏按钮，别让用户点了没反应
+if (!document.documentElement.requestFullscreen) {
+  els.fullscreen.style.display = "none";
+}
+
 els.fullscreen.addEventListener("click", async () => {
   try {
     if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
@@ -1466,4 +1517,6 @@ document.addEventListener("keydown", (e) => {
 });
 
 console.log("✅ 全部交互已绑定");
+
+
 

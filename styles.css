@@ -3073,3 +3073,147 @@ textarea:focus {
 @media (max-width: 720px) {
   .welcome-card { right: 12px; left: 12px; bottom: 108px; width: auto; }
 }
+
+/* ============================================================
+   十一、手机优先版（≤720px）
+   · 大按钮、大字号，文字全部改成「点一下 / 捏一下」
+   · 隐藏只在桌面成立的说明（键盘快捷键、题字位置等）
+   · 开场区域可滚动，避免小屏把按钮切掉
+   ============================================================ */
+.only-mobile { display: none !important; }
+
+@media (max-width: 720px) {
+  /* 双份文案的显隐 */
+  .only-desktop { display: none !important; }
+  .only-mobile { display: block !important; }
+  .only-mobile.welcome-card__grid { display: grid !important; }
+  .only-mobile.intro__legend { display: flex !important; }
+  .only-mobile.privacy { display: flex !important; }
+
+  /* 开场可滚动 + 底部安全区；内容够高时居中，超高时从顶部开始滚 */
+  .intro {
+    align-items: flex-start;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 78px 20px calc(108px + env(safe-area-inset-bottom));
+    scrollbar-width: none;
+  }
+  .intro::-webkit-scrollbar { display: none; }
+  .intro__content {
+    width: 100%;
+    max-width: 430px;
+    margin: auto 0;
+  }
+  /* 手机屏小，遮罩加浓，避免树/面板的文字透上来影响阅读 */
+  .intro__shade {
+    background:
+      linear-gradient(180deg, rgba(2, 8, 5, 0.985) 0%, rgba(2, 8, 5, 0.955) 46%, rgba(2, 8, 5, 0.985) 100%),
+      radial-gradient(ellipse at 50% 34%, rgba(22, 57, 42, 0.24), transparent 62%);
+  }
+
+  /* 手势训练台在手机上无处安放，直接收起（连同入口按钮） */
+  .trainer,
+  #trainer-btn { display: none !important; }
+
+  /* 标题与正文更适合手机阅读 */
+  .intro__zh { font-size: clamp(44px, 15vw, 66px); }
+  .intro__en { font-size: 24px; margin-top: 8px; }
+  .intro__lead {
+    margin-top: 18px;
+    font-size: 14px;
+    line-height: 1.95;
+    letter-spacing: 0.03em;
+  }
+
+  /* 主按钮：够大、够醒目，全宽 */
+  .intro__actions { gap: 12px; margin-top: 26px; }
+  .btn--primary {
+    height: 64px;
+    border-radius: 18px;
+    padding: 0 18px;
+  }
+  .btn--primary .btn__copy b { font-size: 17px; letter-spacing: 0.06em; }
+  .btn--primary .btn__copy small { font-size: 11px; letter-spacing: 0.04em; }
+  .btn--primary .btn__icon svg { width: 24px; height: 24px; }
+  .btn--ghost {
+    height: 50px;
+    border-radius: 14px;
+    font-size: 14px;
+    letter-spacing: 0.08em;
+  }
+
+  /* 状态行、图例、说明全部放大 */
+  .load-status { margin-top: 14px; font-size: 12px; line-height: 1.7; justify-content: center; text-align: center; }
+  .intro__legend {
+    font-size: 12px;
+    line-height: 1.8;
+    gap: 8px 14px;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-top: 18px;
+  }
+  .intro__legend li { letter-spacing: 0.02em; }
+  .intro__guide { margin-top: 18px; padding: 14px 16px; }
+  .intro__guide p { font-size: 12px; line-height: 1.8; }
+  .privacy { margin-top: 18px; font-size: 11px; line-height: 1.7; }
+
+  /* 顶栏：44px 起步的触控目标；小屏去掉左上角字标，给按钮腾地方也去掉背景残影 */
+  .topbar { padding: max(12px, env(safe-area-inset-top)) 12px 0 14px; }
+  .masthead { display: none !important; }
+  .top-actions { height: 48px; padding: 3px; gap: 2px; }
+  .icon-btn { width: 42px; height: 42px; border-radius: 12px; }
+  .icon-btn svg { width: 20px; height: 20px; }
+
+  /* 底部手势条：文字别再用 9px */
+  .gesture-dock { padding: 6px; }
+  .gesture-item { padding: 8px 4px 9px; }
+  .gesture-item__copy b { font-size: 11px; letter-spacing: 0.04em; }
+
+  /* 摄像头小窗：右下角，避开手势条与安全区 */
+  .camera-panel {
+    width: min(46vw, 200px);
+    right: 12px;
+    bottom: calc(94px + env(safe-area-inset-bottom));
+    padding: 8px;
+    border-radius: 14px;
+  }
+  .camera-panel__head { font-size: 9px; }
+  .camera-panel__foot { font-size: 9px; }
+
+  /* 提示条：可读 + 不挡住手势条 */
+  .toast {
+    bottom: calc(104px + env(safe-area-inset-bottom));
+    max-width: 88vw;
+    font-size: 12px;
+    line-height: 1.6;
+    padding: 11px 16px;
+  }
+
+  /* 引导卡：字号上浮 */
+  .welcome-card { bottom: calc(112px + env(safe-area-inset-bottom)); padding: 18px 18px 16px; }
+  .welcome-card__tip div { font-size: 12px; }
+  .welcome-card__foot { font-size: 10.5px; }
+  .welcome-card__item b { font-size: 13px; }
+  .welcome-card__item span { font-size: 11px; }
+
+  /* 回忆面板：更宽松的卡片与按钮 */
+  .memory-panel__body { padding: 14px 16px 18px; }
+  .memory-card__title { font-size: 11px; }
+  .memory-panel__foot { font-size: 11px; }
+}
+
+/* 小屏手机（如 iPhone SE / 6.1 寸竖屏），把纵向间距和图例再收紧一点，一屏能看到按钮 */
+@media (max-width: 720px) and (max-height: 720px) {
+  .intro { padding-top: 62px; }
+  .intro__zh { font-size: clamp(38px, 13.5vw, 52px); }
+  .intro__en { font-size: 19px; }
+  .intro__lead { margin-top: 12px; font-size: 13px; line-height: 1.75; }
+  .intro__actions { margin-top: 18px; gap: 10px; }
+  .btn--primary { height: 56px; }
+  .btn--primary .btn__copy b { font-size: 16px; }
+  .load-status { margin-top: 10px; font-size: 11.5px; }
+  .intro__legend { margin-top: 12px; font-size: 11px; gap: 6px 12px; }
+  .intro__guide { margin-top: 12px; padding: 11px 13px; }
+  .intro__guide p { font-size: 11.5px; line-height: 1.7; }
+  .privacy { margin-top: 12px; font-size: 10.5px; }
+}

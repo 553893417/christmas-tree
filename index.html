@@ -299,17 +299,28 @@
     <button class="welcome-card__close" id="welcome-close" aria-label="关闭引导">×</button>
     <div class="welcome-card__eyebrow">✦ 欢迎来到这棵树</div>
     <h2>几秒钟，学会点亮它</h2>
-    <div class="welcome-card__grid">
+    <div class="welcome-card__grid only-desktop">
       <div class="welcome-card__item"><b>✊ 握拳</b><span>粒子聚成树</span></div>
       <div class="welcome-card__item"><b>🖐️ 张开</b><span>散开 · 缩放</span></div>
       <div class="welcome-card__item"><b>🔄 旋掌</b><span>转动圣诞树</span></div>
       <div class="welcome-card__item"><b>👌 OK</b><span>心愿文案</span></div>
     </div>
-    <div class="welcome-card__tip">
+    <div class="welcome-card__grid only-mobile">
+      <div class="welcome-card__item"><b>👆 点一下</b><span>照片放大</span></div>
+      <div class="welcome-card__item"><b>🤏 指＋捏</b><span>抽出照片</span></div>
+      <div class="welcome-card__item"><b>✊ 握拳</b><span>聚成树</span></div>
+      <div class="welcome-card__item"><b>👌 OK</b><span>心愿文案</span></div>
+    </div>
+    <div class="welcome-card__tip only-desktop">
       <span class="welcome-card__tip-icon">◉</span>
       <div><b>想安静看树？</b>点右上角「净屏观赏」，所有提示都会隐去，只留星光、照片与心愿。再点一次或按 P 返回。</div>
     </div>
-    <div class="welcome-card__foot">照片丢进项目根目录就会自动上树 · 摄像头画面只在本机处理</div>
+    <div class="welcome-card__tip only-mobile">
+      <span class="welcome-card__tip-icon">◉</span>
+      <div><b>想安静看树？</b>点右上角「◉」，所有提示都会隐去；再点一次返回。双指滑动可以转树、放大缩小。</div>
+    </div>
+    <div class="welcome-card__foot only-desktop">照片丢进项目根目录就会自动上树 · 摄像头画面只在本机处理</div>
+    <div class="welcome-card__foot only-mobile">照片用「回忆」上传 · 摄像头画面只在本机处理</div>
   </aside>
 
   <!-- ============ 净屏观赏：退出按钮（仅净屏态显示） ============ -->
@@ -333,7 +344,8 @@
         <span class="intro__zh">圣诞快乐</span>
         <span class="intro__en">A Christmas Wish</span>
       </h1>
-      <p class="intro__lead">用双手，把散落的光聚成一棵树。<br>把我们的回忆，一颗一颗挂上去。</p>
+      <p class="intro__lead only-desktop">用双手，把散落的光聚成一棵树。<br>把我们的回忆，一颗一颗挂上去。</p>
+      <p class="intro__lead only-mobile">点一下照片，就能放大看。<br>开摄像头后，食指指过去再捏一下，照片会被抽出来。</p>
 
       <div class="intro__actions">
         <button class="btn btn--primary" id="start-camera">
@@ -348,19 +360,30 @@
 
       <div class="load-status" id="load-status"><i></i><span id="load-status-text">正在准备手势识别…</span></div>
 
-      <ul class="intro__legend">
+      <ul class="intro__legend only-desktop">
         <li><span class="legend-dot"></span>握拳 · 聚合成树</li>
         <li><span class="legend-dot"></span>张开 · 散开缩放</li>
         <li><span class="legend-dot"></span>旋掌 · 顺逆时针转动</li>
         <li><span class="legend-dot"></span>OK 手势 · 星光四散，浮现心愿</li>
       </ul>
+      <ul class="intro__legend intro__legend--touch only-mobile">
+        <li><span class="legend-dot"></span>点一下照片 · 放大看</li>
+        <li><span class="legend-dot"></span>指过去＋捏一下 · 抽出照片</li>
+        <li><span class="legend-dot"></span>握拳 · 聚成树</li>
+        <li><span class="legend-dot"></span>OK · 星光四散</li>
+      </ul>
 
-      <div class="intro__guide">
+      <div class="intro__guide only-desktop">
         <span class="intro__guide-tag"> newcomers · 第一次来</span>
         <p>进去后，右上角 <b>◉ 净屏观赏</b> 可一键收起所有提示，只留星光与照片；<b>回忆</b> 上传照片，<b>训练师</b> 可教它认得你的手势。</p>
       </div>
+      <div class="intro__guide only-mobile">
+        <span class="intro__guide-tag"> first time · 第一次来</span>
+        <p>进去后右上角 <b>◉</b> 可收起所有提示；点 <b>回忆</b> 上传照片；横屏看树最完整。</p>
+      </div>
 
-      <div class="privacy"><span>✦</span>左侧 <b style="color:var(--gold-bright);font-weight:400">To:</b> 题字可点右上角 ✎ 修改 · 摄像头画面仅在本机处理</div>
+      <div class="privacy only-desktop"><span>✦</span>左侧 <b style="color:var(--gold-bright);font-weight:400">To:</b> 题字可点右上角 ✎ 修改 · 摄像头画面仅在本机处理</div>
+      <div class="privacy only-mobile"><span>✦</span>摄像头画面只在本机处理 · 不联网、不上传</div>
     </div>
 
     <div class="intro__coordinates">
