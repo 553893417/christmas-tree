@@ -1318,10 +1318,7 @@ async function loadLocalPhotos() {
   if (localPhotosLoaded) return;
   localPhotosLoaded = true;
   try {
-    const res = await fetch("./api/photos");
-    if (!res.ok) return;
-    const data = await res.json();
-    const list = Array.isArray(data.photos) ? data.photos : [];
+    const list = await fetchPhotoManifest();
     if (!list.length) return;
     const existing = new Set(photos.map(p => p.src));
     let added = 0;
@@ -1335,6 +1332,37 @@ async function loadLocalPhotos() {
     if (added) setTimeout(() => showToast(`已把 ${added} 张照片挂上树 ✦`, 2600), 500);
   } catch (e) {
     console.warn("本地照片加载失败", e);
+  }
+}
+
+// 照片清单：优先用页面内联的默认清单（纯静态托管最稳），
+// 其次本地服务器的 /api/photos 扫描目录，最后才是 photos.json
+async function fetchPhotoManifest() {
+  try {
+    const inline = document.getElementById("default-photos");
+    if (inline) {
+      const data = JSON.parse(inline.textContent || "[]");
+      const list = Array.isArray(data) ? data : (data.photos || []);
+      if (list.length) return list;
+    }
+  } catch (e) {
+    console.warn("内联照片清单解析失败", e);
+  }
+  try {
+    const res = await fetch("./api/photos", { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      const list = Array.isArray(data.photos) ? data.photos : [];
+      if (list.length) return list;
+    }
+  } catch (e) { /* 静态托管下没有这个接口，正常 */ }
+  try {
+    const res = await fetch("./photos.json", { cache: "no-store" });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.photos) ? data.photos : [];
+  } catch (e) {
+    return [];
   }
 }
 
