@@ -974,6 +974,127 @@ els.viewerClose.addEventListener("click", () => closeViewer());
 els.viewer.querySelector(".photo-viewer__backdrop").addEventListener("click", () => closeViewer());
 
 /* ============================================================
+   七·五、手势抓照片：食指指过去 → 捏合 → 把照片抽出来放大
+   命中检测用指尖的屏幕坐标（指向时用食指指尖，捏合时用拇指＋食指中点），
+   与照片在画面上的投影位置比对；捏合「由无到有」的上升沿视为「抓」，
+   直接复用现有的 openViewer（放大 3 秒后自动收起）。
+   ============================================================ */
+const GRAB_RADIUS_MIN = 54;        // 命中半径下限（px），保证手机上也够宽
+const GRAB_RADIUS_RATIO = 0.11;    // 命中半径 = 视口短边 × 该比例
+const GRAB_HOLD_MS = 500;          // 指尖短暂移开仍算「对准」，避免过渡帧抓空
+const GRAB_COOLDOWN_MS = 1600;     // 两次抓取的最小间隔
+const GRAB_SCAN_MS = 55;           // 命中检测节流（约 18fps），投影不必每帧算
+
+let grabHoverId = null;            // 当前对准的照片 id
+let grabHoverAt = 0;               // 最近一次对准成功的时间
+let grabPinchPrev = false;         // 上一帧捏合状态（用来做上升沿）
+let grabCooldownUntil = 0;
+let grabScanAt = 0;
+let grabHintEl = null;             // 「捏合抽出」提示条
+
+function grabRadius() {
+  const shortSide = Math.min(window.innerWidth, window.innerHeight);
+  return Math.max(GRAB_RADIUS_MIN, shortSide * GRAB_RADIUS_RATIO);
+}
+
+function ensureGrabHint() {
+  if (grabHintEl) return grabHintEl;
+  grabHintEl = document.createElement("div");
+  grabHintEl.className = "grab-hint";
+  grabHintEl.textContent = "捏合 · 抽出这张回忆";
+  grabHintEl.style.cssText = [
+    "position:fixed", "left:0", "top:0", "z-index:60", "pointer-events:none",
+    "padding:6px 12px", "border-radius:999px", "white-space:nowrap",
+    "font:500 12px/1.45 system-ui,-apple-system,'PingFang SC',sans-serif",
+    "color:#fff6e0", "background:rgba(22,16,9,.78)",
+    "border:1px solid rgba(255,214,140,.55)",
+    "box-shadow:0 8px 26px rgba(0,0,0,.42)",
+    "opacity:0", "transform:translate(-50%,-50%)",
+    "transition:opacity .16s ease, left .08s linear, top .08s linear",
+  ].join(";");
+  document.body.appendChild(grabHintEl);
+  return grabHintEl;
+}
+
+function showGrabHint(pos) {
+  const el = ensureGrabHint();
+  el.style.left = Math.round(pos.x) + "px";
+  el.style.top = Math.round(pos.y + 78) + "px";   // 落在照片下方，不遮挡画面
+  el.style.opacity = "1";
+}
+
+function hideGrabHint() {
+  if (grabHintEl) grabHintEl.style.opacity = "0";
+}
+
+function clearGrabHover() {
+  if (grabHoverId !== null) highlightPhoto(grabHoverId, false);
+  grabHoverId = null;
+  hideGrabHint();
+}
+
+function hitTestPhoto(px, py) {
+  const R = grabRadius();
+  let best = null, bestD = Infinity;
+  for (const p of getScreenPhotos()) {
+    const d = Math.hypot(p.x - px, p.y - py);
+    if (d <= R && d < bestD) { best = p; bestD = d; }
+  }
+  return best;
+}
+
+function updatePhotoGrab() {
+  const g = gesture;
+  const t = now();
+
+  // 放大图打开期间不判定，避免刚抽出来又被重复触发
+  if (!g.handPresent || viewerState.open) {
+    if (!viewerState.open) clearGrabHover();
+    else grabHoverId = null;
+    grabPinchPrev = !!g.pinch;
+    return;
+  }
+  if (t - grabScanAt < GRAB_SCAN_MS) return;
+  grabScanAt = t;
+
+  const W = window.innerWidth, H = window.innerHeight;
+  const pinchNow = !!g.pinch;
+
+  // 指尖落点：捏合时取拇指＋食指中点（此时食指是弯的，指向判定已经失效）
+  let px = null, py = null;
+  if (pinchNow) { px = g.pinchX * W; py = g.pinchY * H; }
+  else if (g.point) { px = g.pointX * W; py = g.pointY * H; }
+
+  const hit = px === null ? null : hitTestPhoto(px, py);
+
+  if (hit) {
+    if (grabHoverId !== hit.id) {
+      if (grabHoverId !== null) highlightPhoto(grabHoverId, false);
+      grabHoverId = hit.id;
+      highlightPhoto(grabHoverId, true);      // 照片微微放大发光 ＝「对准了」
+    }
+    grabHoverAt = t;
+    if (!pinchNow) showGrabHint(hit);
+  } else if (grabHoverId !== null && t - grabHoverAt > GRAB_HOLD_MS) {
+    clearGrabHover();
+  }
+
+  // 捏合上升沿 + 有对准目标 → 抽出来放大
+  if (pinchNow && !grabPinchPrev && grabHoverId !== null && t > grabCooldownUntil) {
+    const rec = photos.find(p => p.id === grabHoverId);
+    if (rec) {
+      grabCooldownUntil = t + GRAB_COOLDOWN_MS;
+      hideGrabHint();
+      pulsePhoto(rec.id);                     // 三维里先闪一下，像被抽离画面
+      openViewer(rec);                        // 复用现有放大展示
+      showToast("✦ 抽出一张回忆", 2000);
+    }
+  }
+  if (pinchNow) hideGrabHint();
+  grabPinchPrev = pinchNow;
+}
+
+/* ============================================================
    八、回忆面板（照片墙）
    ============================================================ */
 function renderMemory() {
@@ -1252,6 +1373,7 @@ function startLoop() {
     drawTrail();
     updateHUD();
     watchOkPulse();
+    updatePhotoGrab();
     updateTrainer(t);
   }
   requestAnimationFrame(frame);
@@ -1273,3 +1395,4 @@ document.addEventListener("keydown", (e) => {
 });
 
 console.log("✅ 全部交互已绑定");
+
