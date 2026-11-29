@@ -435,8 +435,8 @@ function classifyHand(lm, handIdx) {
   const tHand = performance.now();
   const wasPinch = pinchStates[handIdx];
   // 严格进入 / 宽松保持；宽松保持超过 HYST_HOLD_MS 未再满足严格条件 → 强制过期
-  const pinchStrict = pinchRatio < 0.38;
-  let pinch = wasPinch ? pinchRatio < 0.55 : pinchStrict;
+  const pinchStrict = pinchRatio < 0.44;
+  let pinch = wasPinch ? pinchRatio < 0.58 : pinchStrict;
   if (pinchStrict) pinchSince[handIdx] = tHand;
   else if (wasPinch && tHand - pinchSince[handIdx] > HYST_HOLD_MS) pinch = false;
   if (fingersCurled) pinch = false;          // 握拳优先，绝不判为捏合
@@ -470,6 +470,13 @@ function classifyHand(lm, handIdx) {
   if (ok) { point = false; pinch = false; }
   okStates[handIdx] = ok;
 
+  // 「抓照片」用的原始捏合信号：拇指＋食指合上就算，**不受 OK 判定影响**。
+  // 原因：OK 与捏合在视觉上几乎一样（捏合时其余三指自然伸直，会被判成 OK），
+  // 若只认 pinch，做捏合动作时会被 OK 吞掉，照片永远抽不出来。
+  // 只排除"三指几乎完全蜷起"的真握拳，半弯的自然姿态不算。
+  const fistTight = othersAvg < 0.22;
+  const grasp = !fistTight && pinchRatio < 0.5;
+
   const cx = (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) / 5;
   const cy = (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) / 5;
 
@@ -487,7 +494,7 @@ function classifyHand(lm, handIdx) {
   const palmAngle = angleH + diff * 0.5;
 
   return {
-    openness, pinch, point, ok, indexBend, indexReach, palmAngle, exts, thumbOpen, pinchRatio,
+    openness, pinch, point, ok, grasp, indexBend, indexReach, palmAngle, exts, thumbOpen, pinchRatio,
     palm: { x: cx, y: cy },
     pinchPoint: { x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 },
     index: { x: lm[8].x, y: lm[8].y },
@@ -512,6 +519,7 @@ function updateGesture(results) {
     gesture.spin = smoothSpin;
     gesture.spinActive = false;
     gesture.ok = false;
+    gesture.grasp = false;
     okPrev = false;
     lastPalmAngle = null;
     pointStates[0] = pointStates[1] = false;
@@ -534,9 +542,11 @@ function updateGesture(results) {
   smoothOpenness += (rawOpenness - smoothOpenness) * 0.32;
   gesture.openness = smoothOpenness;
   const okNow = hs.some(h => h.ok);
+  gesture.ok = okNow;
   gesture.pinch = hs.some(h => h.pinch) && !okNow;
   gesture.point = hs.some(h => h.point) && !okNow;
-  gesture.ok = okNow;
+  // 抓照片信号与 OK 解耦：捏合就算（OK 也照抓，抓完再抑制 OK 文案）
+  gesture.grasp = hs.some(h => h.grasp);
 
   // OK 手势：从无到有时发一次脉冲（带冷却，避免持续触发）
   // 接管模式下交给 ML 层的边沿触发，这里跳过，避免同一手势触发两次文案
@@ -555,6 +565,7 @@ function updateGesture(results) {
   leadHandIdx = pointerIdx;
   const pointer = hs[pointerIdx] || hs[0];
   const pincer = hs.find(h => h.pinch) || pointer;
+  const grasper = hs.find(h => h.grasp) || pincer;
   const okHand = hs.find(h => h.ok) || pointer;
 
   // —— 手掌顺/逆时针旋转 → 角速度 ——
@@ -602,6 +613,8 @@ function updateGesture(results) {
   gesture.pointY = pointer.index.y;
   gesture.pinchX = mx(pincer.pinchPoint);
   gesture.pinchY = pincer.pinchPoint.y;
+  gesture.graspX = mx(grasper.pinchPoint);
+  gesture.graspY = grasper.pinchPoint.y;
   gesture.palmX = mx(pointer.palm.x);
   gesture.palmY = pointer.palm.y;
 
@@ -623,10 +636,11 @@ function updateGesture(results) {
   if (gesture.palmPath.length > 48) gesture.palmPath.shift();
   gesture.pathActive = gesture.palmPath.length > 3;
 
-  // 模式优先级：OK > 指向 > 捏合 > 旋转 > 握拳/张开
-  gesture.mode = gesture.ok ? "ok"
+  // 模式优先级：捏合/抓照片 > OK > 指向 > 旋转 > 握拳/张开
+  // （捏合提到最前：OK 与捏合动作几乎一样，若让 OK 抢先，用户捏合时界面会一直显示 OK）
+  gesture.mode = (gesture.grasp || gesture.pinch) ? "pinch"
+    : gesture.ok ? "ok"
     : gesture.point ? "point"
-    : gesture.pinch ? "pinch"
     : gesture.spinActive ? "spin"
     : gesture.openness < 0.32 ? "fist"
     : "open";
@@ -635,7 +649,7 @@ function updateGesture(results) {
     const fmt = (h, i) => `手${i} 指[${h.exts.map(e => e.toFixed(2)).join(" ")}] ` +
       `弯${h.indexBend.toFixed(0)}° 伸距${(h.indexReach || 0).toFixed(2)} ` +
       `圈${h.pinchRatio.toFixed(2)} ` +
-      `${h.point ? "●指" : "○"}${h.pinch ? "捏" : ""}${h.ok ? "OK" : ""} 张${h.openness.toFixed(2)}`;
+      `${h.point ? "●指" : "○"}${h.pinch ? "捏" : ""}${h.ok ? "OK" : ""}${h.grasp ? "抓" : ""} 张${h.openness.toFixed(2)}`;
     const lines = hs.map(fmt);
     lines.push(`→ 模式 ${gesture.mode}  指${gesture.point ? "✓" : "✗"} OK${gesture.ok ? "✓" : "✗"} 旋${gesture.spin.toFixed(2)}`);
     lines.push(`OK: 中无小三指>0.52 + 拇指食指成圈`);
@@ -922,9 +936,11 @@ function showWishQuote() {
 }
 
 let lastOkPulse = 0;
+let okSuppressUntil = 0;   // 刚抓过照片时短暂压住 OK 心愿文案（两种手势长得太像）
 function watchOkPulse() {
   if (gesture.okPulse !== lastOkPulse) {
     lastOkPulse = gesture.okPulse;
+    if (now() < okSuppressUntil) return;
     showWishQuote();
   }
 }
@@ -1157,23 +1173,29 @@ function updatePhotoGrab() {
   if (!g.handPresent || viewerState.open) {
     if (!viewerState.open) clearGrabHover();
     else grabHoverId = null;
-    grabPinchPrev = !!g.pinch;
+    grabPinchPrev = !!(g.grasp || g.pinch);
     return;
   }
   if (t - grabScanAt < GRAB_SCAN_MS) return;
   grabScanAt = t;
 
   const W = window.innerWidth, H = window.innerHeight;
-  const pinchNow = !!g.pinch;
+  // 用「拇指指尖＋食指尖」，不管它被系统判成捏合还是 OK —— 两者视觉上一样
+  const pinchNow = !!(g.grasp || g.pinch);
 
   // 指尖落点：捏合时取拇指＋食指中点（此时食指是弯的，指向判定已经失效）
   let px = null, py = null;
-  if (pinchNow) { const p = videoToViewport(g.pinchX, g.pinchY); px = p.x; py = p.y; }
+  const gx = (typeof g.graspX === "number") ? g.graspX : g.pinchX;
+  const gy = (typeof g.graspY === "number") ? g.graspY : g.pinchY;
+  if (pinchNow && typeof gx === "number") { const p = videoToViewport(gx, gy); px = p.x; py = p.y; }
   else if (g.point) { const p = videoToViewport(g.pointX, g.pointY); px = p.x; py = p.y; }
 
   let hit = px === null ? null : hitTestPhoto(px, py);
   // 保底：捏合本身就是「我要抓」的明确信号，没精确对上照片就抽最近的一张
-  if (pinchNow && !hit && px !== null) hit = nearestPhoto(px, py, grabRadius() * 2.4);
+  if (pinchNow && !hit && px !== null) {
+    const reach = Math.max(grabRadius() * 2.4, Math.min(W, H) * 0.45);
+    hit = nearestPhoto(px, py, reach);
+  }
 
   if (hit) {
     if (grabHoverId !== hit.id) {
@@ -1187,20 +1209,29 @@ function updatePhotoGrab() {
     clearGrabHover();
   }
 
-  // 捏合上升沿 + 有对准目标 → 抽出来放大
-  if (pinchNow && !grabPinchPrev && grabHoverId !== null && t > grabCooldownUntil) {
-    const rec = photos.find(p => p.id === grabHoverId);
-    if (rec) {
-      grabCooldownUntil = t + GRAB_COOLDOWN_MS;
-      hideGrabHint();
-      pulsePhoto(rec.id);                     // 三维里先闪一下，像被抽离画面
-      openViewer(rec);                        // 复用现有放大展示
-      showToast("✦ 抽出一张回忆", 2000);
+  // 捏合上升沿 → 抽出来放大。
+  // 上升沿当场再算一次命中：手机上「先对准、再捏合」很难卡在同一帧，
+  // 不能只依赖悬停阶段留下的 grabHoverId。
+  if (pinchNow && !grabPinchPrev && t > grabCooldownUntil) {
+    let target = grabHoverId !== null ? photos.find(p => p.id === grabHoverId) : null;
+    if (!target && px !== null) {
+      const reach = Math.max(grabRadius() * 2.4, Math.min(W, H) * 0.55);
+      const snap = hit || hitTestPhoto(px, py) || nearestPhoto(px, py, reach);
+      if (snap) target = photos.find(p => p.id === snap.id) || null;
     }
-  } else if (pinchNow && !grabPinchPrev && grabHoverId === null && t > grabCooldownUntil) {
-    // 捏合是明确意图但附近确实没有照片：给一句话，别让用户以为手势没被识别
-    grabCooldownUntil = t + GRAB_COOLDOWN_MS;
-    showToast("捏合收到了 · 指尖附近没有照片，靠近照片再捏一次", 2400);
+    if (target) {
+      grabCooldownUntil = t + GRAB_COOLDOWN_MS;
+      okSuppressUntil = t + 2400;             // 别让同时被识别成的 OK 再弹心愿文案
+      hideGrabHint();
+      pulsePhoto(target.id);                  // 三维里先闪一下，像被抽离画面
+      openViewer(target);                     // 复用现有放大展示
+      showToast("✦ 抽出一张回忆", 2000);
+      grabHoverId = null;
+    } else {
+      // 捏合是明确意图但附近确实没有照片：给一句话，别让用户以为手势没被识别
+      grabCooldownUntil = t + GRAB_COOLDOWN_MS;
+      showToast("捏合收到了 · 指尖附近没有照片，靠近照片再捏一次", 2400);
+    }
   }
   if (pinchNow) hideGrabHint();
   grabPinchPrev = pinchNow;

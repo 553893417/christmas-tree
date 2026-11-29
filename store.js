@@ -13,11 +13,14 @@ export const gesture = {
   spin: 0,              // 手掌顺逆时针旋转角速度（rad/s），驱动树体旋转
   palmAngle: null,      // 主手掌朝向角（弧度），用于计算旋转
   pinch: false,         // 拇指+食指捏合（保持散开）
+  grasp: false,         // 拇指+食指合上（比 pinch 更原始，不受 OK 判定影响，用于抓照片）
   point: false,         // 仅食指伸出（指尖牵引星光）
   pointX: 0,            // 食指指尖归一化屏幕坐标（已镜像，0..1）
   pointY: 0,
   pinchX: 0,            // 捏合中点归一化屏幕坐标
   pinchY: 0,
+  graspX: 0,            // 抓取中点归一化屏幕坐标（已镜像）
+  graspY: 0,
   indexX: 0,            // 食指尖原始位置（镜像后）
   indexY: 0,
   palmX: 0,             // 主手掌中心归一化屏幕坐标
