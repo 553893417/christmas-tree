@@ -1118,6 +1118,37 @@ function hitTestPhoto(px, py) {
   return best;
 }
 
+// 捏合时手指可能没精确落在照片上：给最近的一张兜底，保证「捏一下就抽得出来」
+function nearestPhoto(px, py, maxDist) {
+  let best = null, bestD = Infinity;
+  for (const p of getScreenPhotos()) {
+    const d = Math.hypot(p.x - px, p.y - py);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return bestD <= maxDist ? best : null;
+}
+
+// 手势坐标来自摄像头原始画面（4:3 左右），而树铺满整个视口。
+// 直接乘 innerWidth/Height 会系统性偏移，这里按 object-fit: cover 的规则还原成视口坐标。
+function videoToViewport(nx, ny) {
+  const W = window.innerWidth, H = window.innerHeight;
+  const vw = (els.webcam && els.webcam.videoWidth) || 640;
+  const vh = (els.webcam && els.webcam.videoHeight) || 480;
+  const va = vw / vh, sa = W / H;
+  let x = nx, y = ny;
+  if (va > sa) {
+    const shown = sa / va;                       // 横向被裁掉多少
+    x = (nx - (1 - shown) / 2) / shown;
+  } else {
+    const shown = va / sa;                       // 纵向被裁掉多少
+    y = (ny - (1 - shown) / 2) / shown;
+  }
+  return {
+    x: Math.min(W, Math.max(0, x * W)),
+    y: Math.min(H, Math.max(0, y * H)),
+  };
+}
+
 function updatePhotoGrab() {
   const g = gesture;
   const t = now();
@@ -1137,10 +1168,12 @@ function updatePhotoGrab() {
 
   // 指尖落点：捏合时取拇指＋食指中点（此时食指是弯的，指向判定已经失效）
   let px = null, py = null;
-  if (pinchNow) { px = g.pinchX * W; py = g.pinchY * H; }
-  else if (g.point) { px = g.pointX * W; py = g.pointY * H; }
+  if (pinchNow) { const p = videoToViewport(g.pinchX, g.pinchY); px = p.x; py = p.y; }
+  else if (g.point) { const p = videoToViewport(g.pointX, g.pointY); px = p.x; py = p.y; }
 
-  const hit = px === null ? null : hitTestPhoto(px, py);
+  let hit = px === null ? null : hitTestPhoto(px, py);
+  // 保底：捏合本身就是「我要抓」的明确信号，没精确对上照片就抽最近的一张
+  if (pinchNow && !hit && px !== null) hit = nearestPhoto(px, py, grabRadius() * 2.4);
 
   if (hit) {
     if (grabHoverId !== hit.id) {
@@ -1164,6 +1197,10 @@ function updatePhotoGrab() {
       openViewer(rec);                        // 复用现有放大展示
       showToast("✦ 抽出一张回忆", 2000);
     }
+  } else if (pinchNow && !grabPinchPrev && grabHoverId === null && t > grabCooldownUntil) {
+    // 捏合是明确意图但附近确实没有照片：给一句话，别让用户以为手势没被识别
+    grabCooldownUntil = t + GRAB_COOLDOWN_MS;
+    showToast("捏合收到了 · 指尖附近没有照片，靠近照片再捏一次", 2400);
   }
   if (pinchNow) hideGrabHint();
   grabPinchPrev = pinchNow;
